@@ -1,0 +1,12 @@
+openai>=1.93
+websocket-client>=1.8
+sounddevice>=0.5
+pyserial==3.5
+python-dotenv>=1.0
+vosk>=0.3.44
+mediapipe==0.10.32; platform_machine == "arm64"
+numpy>=2,<3; platform_machine == "arm64"
+opencv-contrib-python>=4.11,<6; platform_machine == "arm64"
+mediapipe==0.10.21; platform_machine == "x86_64"
+numpy>=1.26,<2; platform_machine == "x86_64"
+opencv-contrib-python==4.11.0.86; platform_machine == "x86_64"
