@@ -157,7 +157,8 @@ try:
                     packets = item if isinstance(item, list) else ["V," + item]
                     board.write(("\n".join(packets) + "\n").encode("ascii"))
                 drawing = sum(hand.state == 'DOWN' for hand in hands)
-                cv2.putText(frame,f'{pitch} Hz | Pens down: {drawing} | Mic {level}',(15,35),cv2.FONT_HERSHEY_SIMPLEX,.7,(0,255,0),2)
+                palms = sum(hand.state == 'PALM' for hand in hands)
+                cv2.putText(frame,f'{pitch} Hz | Pens down: {drawing} | Palms: {palms} | Mic {level}',(15,35),cv2.FONT_HERSHEY_SIMPLEX,.7,(0,255,0),2)
                 if realtime:
                     cv2.putText(frame, realtime.status(), (15,65),
                                 cv2.FONT_HERSHEY_SIMPLEX,.65,(0,255,255),2)
