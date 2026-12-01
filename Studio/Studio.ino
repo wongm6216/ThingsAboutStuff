@@ -33,9 +33,9 @@ Note staged[MAX_GENERATED_NOTES];
 int expectedNotes = 0, stagedCount = 0, stagedDuration = 0;
 Song songs[]={{"Jingle Bells",jingle,sizeof(jingle)/sizeof(Note)},{"Twinkle Twinkle",twinkle,sizeof(twinkle)/sizeof(Note)},{"Ode to Joy",ode,sizeof(ode)/sizeof(Note)},{"Happy Birthday",birthday,sizeof(birthday)/sizeof(Note)},{"JARVIS melody",generated,0}};
 int song=-1, idx=0, pitch=0, bright=0, level=0, lastHz=-1,lastLED=-1;
-bool paused=false, muted=false, ledEnabled=true, awake=false, reactive=true, ready=false, held=false, pen=false;
+bool paused=false, muted=false, ledEnabled=true, awake=false, reactive=true, ready=false, held=false;
 unsigned long noteAt=0, pauseAt=0, lastFrame=0,lastHost=0, bootAt=0;
-bool booting=false; int px=0,py=0,brush=3; uint16_t ink=BLUE;
+bool booting=false; int brush=3;
 const uint16_t palette[]={INK,BLUE,0xA31F,0xF82C,0x35E9,0xFC60,WHITE};
 unsigned long canvasRevision=0;
 char line[100]; unsigned int used=0; bool overflow=false;
@@ -51,7 +51,7 @@ void drawPlayer(){d.fillRect(30,325,740,130,BG);card(30,325,740,125);textAt(48,3
 #include "AirCanvas.h"
 #include "GigaMic.h"
 
-void screen(){d.fillScreen(mode==JARVIS?DARK:BG);pen=false;
+void screen(){d.fillScreen(mode==JARVIS?DARK:BG);
  if(mode==HOME){textAt(28,25,"Studio",5,INK);textAt(30,75,"Motion. Music. Intelligence.",2,GRAY);const char* titles[]={"Gesture Music","Song Library","JARVIS","Air Canvas"};const char* subs[]={"Live hand instrument","Four songs with play controls","Voice and sound control","Draw with your fingers"};uint16_t colors[]={BLUE,0xA31F,0x1470,0xF82C};for(int i=0;i<4;i++){int x=28+(i%2)*378,y=125+(i/2)*165;card(x,y,366,148);d.fillRoundRect(x+18,y+18,48,48,12,colors[i]);textAt(x+31,y+29,String(i+1),3,WHITE);textAt(x+18,y+78,titles[i],3,INK);textAt(x+18,y+114,subs[i],1,GRAY);}}
  if(mode==LIVE){header("Gesture Music");button(510,18,120,42,muted?"Muted":"Audio");button(645,18,135,42,ledEnabled?"LED On":"LED Off");for(int i=0;i<3;i++)card(28+i*250,100,236,140);textAt(48,120,"FREQUENCY",2,GRAY);textAt(298,120,"NOTE",2,GRAY);textAt(548,120,"LIGHT",2,GRAY);card(28,260,744,190);textAt(48,280,"Signal visualization",2,INK);}
  if(mode==SONGS){
@@ -68,37 +68,63 @@ void screen(){d.fillScreen(mode==JARVIS?DARK:BG);pen=false;
  if(mode==CANVAS)drawAirCanvas();
 }
 void switchMode(Mode m){
-  if(mode==CANVAS){finishAirStroke();keepHandwriting();saveCanvasIfDirty();}
-  canvasWave.reset();
+  if(mode==CANVAS){finishAirStrokes();keepHandwriting();saveCanvasIfDirty();}
+  for (auto& pen : pens) pen.wave.reset();
   stopSong();booting=false;mode=m;screen();
 }
 void startSong(int n){if(n<0||n>GENERATED_SONG||songs[n].count==0)return;if(mode!=SONGS)switchMode(SONGS);song=n;idx=0;paused=false;noteAt=millis();drawPlayer();}
 void wake(){if(mode!=JARVIS)switchMode(JARVIS);awake=true;booting=true;bootAt=millis();ledEnabled=true;screen();}
 void sleepJarvis(){awake=false;booting=false;if(mode==JARVIS)screen();}
-void clearCanvas(){if(mode==CANVAS){++canvasRevision;writingGroup=false;d.fillRect(20,80,760,315,WHITE);pen=false;canvasDirty=true;if(handwritingMode)showHandwritingStatus("Write letters or numbers, then pause");}}
-void drawPoint(int x,int y,bool down,bool openPalm) {
+void clearCanvas() {
   if (mode != CANVAS) return;
-  if (!down) {
-    finishAirStroke();
-    if (openPalm && canvasWave.observe(x, millis())) {
-      clearCanvas();
-      showHandwritingStatus("Canvas cleared by wave");
-    }
-    return;
-  }
-  canvasWave.reset();
-  x=constrain(x,20+brush,779-brush);
-  y=constrain(y,80+brush,394-brush);
-  const int span=max(abs(x-px),abs(y-py));
-  if (pen && span==0) return;
-  if (pen && span>=145) finishAirStroke();
+  ++canvasRevision;
+  writingGroup = false;
+  for (auto& pen : pens) pen.down = false;
+  d.fillRect(CANVAS_X, CANVAS_Y, CANVAS_W, CANVAS_H, WHITE);
+  canvasDirty = true;
+  if (handwritingMode) showHandwritingStatus("Write letters or numbers, then pause");
+}
+
+void AirStroke::draw(int x, int y) {
+  x=constrain(x,CANVAS_X+brush,CANVAS_X+CANVAS_W-1-brush);
+  y=constrain(y,CANVAS_Y+brush,CANVAS_Y+CANVAS_H-1-brush);
+  const int span=max(abs(x-last.x),abs(y-last.y));
+  if (down && span==0) return;
+  if (down && span>=145) finish();
   trackStroke(x,y);
-  if (pen) drawInkLine({px,py},{x,y},brush,ink);
+  if (down) drawInkLine(last,{x,y},brush,ink);
   else d.fillCircle(x,y,brush,ink);
   ++canvasRevision;
-  px=x;
-  py=y;
-  pen=true;
+  last={x,y};
+  down=true;
+}
+
+void drawHands(const int x[2], const int y[2], const char state[2]) {
+  if (mode != CANVAS) return;
+  const bool drawing = state[0]=='D' || state[1]=='D';
+  bool clearByWave = false;
+  for (int i=0; i<2; ++i) {
+    if (state[i]!='D') pens[i].finish();
+    if (drawing) pens[i].wave.reset();
+    else if (state[i]=='P' && pens[i].wave.observe(x[i],millis())) clearByWave = true;
+  }
+  if (clearByWave) {
+    clearCanvas();
+    showHandwritingStatus("Canvas cleared by wave");
+  }
+  for (int i=0; i<2; ++i) {
+    if (state[i]=='D') pens[i].draw(x[i],y[i]);
+  }
+  const AirStroke& a = pens[0];
+  const AirStroke& b = pens[1];
+  // Snapping restores the rectangle behind a stroke. Preserve both colors
+  // as ink when that restoration would also erase the other live stroke.
+  if (a.down && b.down && (handwritingMode ||
+      (a.strokeLeft<=b.strokeRight && b.strokeLeft<=a.strokeRight &&
+       a.strokeTop<=b.strokeBottom && b.strokeTop<=a.strokeBottom))) {
+    pens[0].keepInk = pens[1].keepInk = true;
+    if (handwritingMode) keepHandwriting();
+  }
 }
 void command(const char* s) {
   if (!strcmp(s,"STRIP_REACTIVE")) return;
@@ -109,7 +135,6 @@ void drawFromJarvis(const char* packet) {
   if (!strcmp(packet, "D,B")) {
     if (mode != CANVAS) switchMode(CANVAS);
     else clearCanvas();
-    pen = false;
     return;
   }
   if (mode != CANVAS) return;
@@ -181,7 +206,9 @@ void canvasResult(unsigned long request, int status) {
 void exchangeCanvas() {
   unsigned long id, revision;
   int count;
-  if (sscanf(line,"C,U,%d",&count)==1) {
+  if (!strcmp(line,"C,PENS")) {
+    sendPenColors();
+  } else if (sscanf(line,"C,U,%d",&count)==1) {
     const char* status[]={"", "AI refining...", "AI refinement applied", "Canvas is blank",
                           "Canvas changed. Retry AI refine", "AI unavailable. Your work is safe",
                           "Connect Studio in online mode"};
@@ -194,7 +221,7 @@ void exchangeCanvas() {
     if (mode!=CANVAS) switchMode(CANVAS);
     canvasResult(id,cleanAirCanvas());
   } else if (sscanf(line,"C,W,%lu,%lu",&id,&revision)==2) {
-    if (mode!=CANVAS || !handwritingMode || !writingGroup || !writingSent || pen ||
+    if (mode!=CANVAS || !handwritingMode || !writingGroup || !writingSent || pensDown() ||
         revision!=canvasRevision) {
       canvasResult(id,0);
       return;
@@ -253,7 +280,7 @@ void exchangeCanvas() {
     }
   } else if (sscanf(line,"C,E,%lu",&id)==1 && id==canvasEditId) {
     const bool accepted=canvasExpected && canvasReceived==canvasExpected &&
-                        canvasRevision==canvasEditRevision && !pen;
+                        canvasRevision==canvasEditRevision && !pensDown();
     if (accepted) {
       if (mode!=CANVAS) switchMode(CANVAS);
       d.startBuffering();
@@ -313,12 +340,19 @@ void parse(){
   if (!strncmp(line, "L,", 2)) {setStripFromSerial(); return;}
   if (!strncmp(line, "M,", 2)) {receiveMelody(); return;}
   if (!strncmp(line, "D,", 2)) {drawFromJarvis(line); return;}
-  int a,b,c,e;
-  if(sscanf(line,"H,%d,%d,%d,%d,%d",&a,&b,&c,&e,&level)==5){
-    pitch=constrain(a,0,5000);bright=constrain(b,0,255);level=constrain(level,0,255);lastHost=millis();
-    const char* state = strrchr(line, ',');
-    drawPoint(constrain(c,0,1000)*759/1000+20,constrain(e,0,1000)*314/1000+80,
-              !strcmp(state,",DOWN"), !strcmp(state,",PALM"));
+  int a,b,rawX[2]={},rawY[2]={}, micLevel;
+  char secondary='U';
+  const int fields = sscanf(line,"H,%d,%d,%d,%d,%d,%d,%d,%c",
+                            &a,&b,&rawX[0],&rawY[0],&micLevel,&rawX[1],&rawY[1],&secondary);
+  if (fields==5 || fields==8) {
+    pitch=constrain(a,0,5000);bright=constrain(b,0,255);level=constrain(micLevel,0,255);lastHost=millis();
+    const char* primary = strrchr(line, ',') + 1;
+    const char state[] = { !strcmp(primary,"DOWN")?'D':!strcmp(primary,"PALM")?'P':'U', secondary };
+    for (int i=0; i<2; ++i) {
+      rawX[i]=CANVAS_X+constrain(rawX[i],0,1000)*(CANVAS_W-1)/1000;
+      rawY[i]=CANVAS_Y+constrain(rawY[i],0,1000)*(CANVAS_H-1)/1000;
+    }
+    drawHands(rawX,rawY,state);
   }else if(!strncmp(line,"V,",2))command(line+2);else if(sscanf(line,"%d,%d",&a,&b)==2){pitch=constrain(a,0,5000);bright=constrain(b,0,255);lastHost=millis();}}
 void serialInput(){while(Serial.available()){char c=Serial.read();if(c=='\n'){if(!overflow){line[used]=0;parse();}used=0;overflow=false;}else if(c!='\r'){if(used<sizeof(line)-1)line[used++]=c;else overflow=true;}}}
 void handleTouch(){if(!ready)return;GDTpoint_t p[5];bool down=touch.getTouchPoints(p)>0;if(down&&!held){int x=p[0].y,y=479-p[0].x;
@@ -337,8 +371,11 @@ void handleTouch(){if(!ready)return;GDTpoint_t p[5];bool down=touch.getTouchPoin
    }
  }
  else if(mode==CANVAS){
-   finishAirStroke();
-   if(hit(x,y,CANVAS_MODE_X,18,110,42)){
+   if(hit(x,y,CANVAS_PEN_X,18,80,42)){
+     selectedPen=1-selectedPen;
+     drawCanvasTools();
+   } else if(hit(x,y,CANVAS_MODE_X,18,110,42)){
+     finishAirStrokes();
      keepHandwriting();
      if(handwritingMode){handwritingMode=false;smartShapes=false;}
      else if(smartShapes){handwritingMode=true;}
@@ -346,6 +383,7 @@ void handleTouch(){if(!ready)return;GDTpoint_t p[5];bool down=touch.getTouchPoin
      showHandwritingStatus(handwritingMode?"Write, then pause to convert":smartShapes?"Shape snapping enabled":"Freehand ink");
      drawCanvasTools();
    } else if(hit(x,y,CANVAS_REFINE_X,18,139,42)){
+     finishAirStrokes();
      if(!lastHost || millis()-lastHost>1500)showHandwritingStatus("Start Studio on your Mac");
      else if(strcmp(handwritingStatus,"AI refining...")){
        showHandwritingStatus("Waiting for Studio...");
@@ -355,12 +393,15 @@ void handleTouch(){if(!ready)return;GDTpoint_t p[5];bool down=touch.getTouchPoin
      clearCanvas();
      showHandwritingStatus("Canvas cleared");
    } else if(hit(x,y,656,426,118,40)){
+     finishAirStrokes();
      brush=brush<=3?6:brush<=6?10:3;
      drawCanvasTools();
    } else {
      for(int i=0;i<7;++i) if(hit(x,y,26+i*57,424,44,44)){
-       keepHandwriting();
-       ink=palette[i];
+       pens[selectedPen].finish();
+       if (writingOwner == &pens[selectedPen]) keepHandwriting();
+       pens[selectedPen].ink=palette[i];
+       sendPenColors();
        drawCanvasTools();
        break;
      }
@@ -381,7 +422,7 @@ void updateJarvisStrip() {
   jarvisStrip.show();
   shown = color;
 }
-void outputs(){int hz=0,light=0;unsigned long now=millis();if(now-lastHost>1500){pitch=0;bright=0;level=0;finishAirStroke();}
+void outputs(){int hz=0,light=0;unsigned long now=millis();if(now-lastHost>1500){pitch=0;bright=0;level=0;finishAirStrokes();}
  if(mode==LIVE){hz=pitch;light=bright;}else if(mode==SONGS&&song>=0&&!paused){while(song>=0&&now-noteAt>=(unsigned long)songs[song].notes[idx].ms){noteAt+=songs[song].notes[idx].ms;if(++idx>=songs[song].count){stopSong();drawPlayer();break;}}if(song>=0){const Note &n=songs[song].notes[idx];if(now-noteAt<(unsigned long)n.ms*85/100){hz=n.hz;light=180;}}}
  else if(mode==JARVIS&&awake){light=reactive?max(20,level):200;if(booting){unsigned long t=now-bootAt;if(t<1800){light=t*255/1800;if(t<150)hz=330;else if(t>=200&&t<350)hz=440;else if(t>=400&&t<650)hz=660;}else booting=false;}}
  if(muted)hz=0;if(!ledEnabled)light=0;if(hz!=lastHz){if(hz)tone(PIEZO,hz);else noTone(PIEZO);lastHz=hz;}if(light!=lastLED){analogWrite(LED,light);lastLED=light;}

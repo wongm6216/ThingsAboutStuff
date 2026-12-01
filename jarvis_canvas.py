@@ -36,6 +36,7 @@ class CanvasLink:
         self.buffer = bytearray()
         self.image = None
         self.audio_frame = False
+        self.pen_colors = (0x049F, 0xF82C)
 
     def feed(self, data):
         self.buffer.extend(data)
@@ -76,6 +77,9 @@ class CanvasLink:
                 self.mic_failed.set()
             elif fields == [b'C', b'REFINE']:
                 self.refine_requested.set()
+            elif len(fields) == 4 and fields[:2] == [b'C', b'PENS']:
+                if all(value.isdigit() and len(value) <= 5 and int(value) <= 65535 for value in fields[2:]):
+                    self.pen_colors = tuple(map(int, fields[2:]))
             elif len(fields) == 7 and fields[:2] == [b'C', b'WRITE'] and all(x.isdigit() for x in fields[2:]):
                 try:
                     self.handwriting.get_nowait()

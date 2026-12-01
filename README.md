@@ -17,11 +17,13 @@ for one request without the wake phrase. The right side shows the strip tint
 and controls the piezo and D3 LED.
 
 Say “Jarvis, draw a blue house.” On Air Canvas, touch the tips of your
-thumb and index finger to draw and separate them to lift the pen. MediaPipe
-tracks the hand locally; the camera estimates contact. The preview shows
-a hollow cursor while lifted and a solid dot while drawing.
+thumb and index finger to draw and separate them to lift the pen. The camera
+tracks up to two hands locally. Both hands can pinch and draw at the same time.
+Each numbered cursor in the Mac preview shows its pen color and fills in while
+drawing. Pen 1 starts blue and Pen 2 starts pink. On the touchscreen, tap the
+**Pen 1** / **Pen 2** button to select a pen, then tap a color swatch.
 
-To clear Air Canvas, face your open palm toward the camera and wave briskly
+To clear Air Canvas, lift both pens, face either open palm toward the camera and wave briskly
 left, right, then left again (or start to the right). The screen confirms
 “Canvas cleared by wave.” This works offline. If you're upgrading, upload the
 updated `Studio/Studio.ino` to the GIGA and restart Studio on the Mac.
@@ -32,7 +34,9 @@ add a tree to the left of the house.” To replace the entire drawing, say
 
 Tap the mode button to cycle **Shape**, **Write**, and **Ink**. Shape mode snaps
 lines and closed shapes on release. Write mode converts clearly recognized
-letters and numbers after a pause. Ink keeps freehand strokes. The toolbar
+letters and numbers after a pause when writing with one pen at a time.
+Simultaneous handwriting and intersecting live shapes keep their original ink.
+Ink mode keeps all freehand strokes. The toolbar
 lets you pick a color or cycle through three brush sizes.
 
 Tap **AI refine** or say “Jarvis, optimize the canvas” to send the current

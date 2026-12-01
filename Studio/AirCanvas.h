@@ -12,10 +12,7 @@ bool handwritingMode = false, writingGroup = false, writingSent = false;
 int writingLeft, writingTop, writingRight, writingBottom;
 unsigned long writingAt = 0;
 const char* handwritingStatus = "";
-StrokePoint strokePoints[MAX_STROKE_POINTS];
-int strokeCount = 0;
-bool strokeOverflow = false;
-int strokeLeft, strokeTop, strokeRight, strokeBottom;
+constexpr int CANVAS_PEN_X = 310;
 
 struct CanvasWave {
   bool tracking = false;
@@ -46,7 +43,39 @@ struct CanvasWave {
     lastSweep = now;
     return ++sweeps == 3;
   }
-} canvasWave;
+};
+
+struct AirStroke {
+  explicit AirStroke(uint16_t color) : ink(color) {}
+  uint16_t ink;
+  bool down = false, keepInk = false, strokeOverflow = false;
+  StrokePoint last{}, strokePoints[MAX_STROKE_POINTS];
+  int strokeCount = 0, strokeLeft = 0, strokeRight = 0, strokeTop = 0, strokeBottom = 0;
+  CanvasWave wave;
+
+  void trackStroke(int x, int y);
+  void includeStrokeBounds(int x, int y, int radius);
+  bool snapTriangle(int width, int height, float length);
+  void snapStroke();
+  void draw(int x, int y);
+  void finish();
+};
+AirStroke pens[] = {AirStroke(BLUE), AirStroke(0xF82C)};
+int selectedPen = 0;
+AirStroke* writingOwner = nullptr;
+
+bool pensDown() { return pens[0].down || pens[1].down; }
+
+void finishAirStrokes() {
+  for (auto& pen : pens) pen.finish();
+}
+
+void sendPenColors() {
+  Serial.print("C,PENS,");
+  Serial.print(pens[0].ink);
+  Serial.print(',');
+  Serial.println(pens[1].ink);
+}
 
 void showHandwritingStatus(const char* status) {
   if (!strcmp(handwritingStatus,status)) return;
@@ -86,6 +115,7 @@ void saveCanvasIfDirty() {
 }
 
 void drawCanvasTools() {
+  button(CANVAS_PEN_X,18,80,42,selectedPen==0?"Pen 1":"Pen 2",CANVAS_PANEL);
   button(CANVAS_MODE_X,18,110,42,handwritingMode?"Write":smartShapes?"Shape":"Ink",CANVAS_PANEL);
   button(CANVAS_REFINE_X,18,139,42,"AI refine",0x14D7);
   button(CANVAS_CLEAR_X,18,108,42,"Clear",CANVAS_PANEL);
@@ -93,7 +123,7 @@ void drawCanvasTools() {
     const int cx=48+i*57;
     d.fillCircle(cx,446,20,CANVAS_PANEL);
     d.fillCircle(cx,446,13,palette[i]);
-    d.drawCircle(cx,446,18,ink==palette[i]?CYAN:CANVAS_EDGE);
+    d.drawCircle(cx,446,18,pens[selectedPen].ink==palette[i]?CYAN:CANVAS_EDGE);
   }
   button(656,426,118,40,brush<=3?"Brush S":brush<=6?"Brush M":"Brush L",CANVAS_PANEL);
 }
@@ -125,16 +155,17 @@ void keepHandwriting() {
   writingGroup=false;
 }
 
-void includeStrokeBounds(int x, int y, int radius) {
+void AirStroke::includeStrokeBounds(int x, int y, int radius) {
   strokeLeft=max(CANVAS_X,min(strokeLeft,x-radius));
   strokeRight=min(CANVAS_X+CANVAS_W-1,max(strokeRight,x+radius));
   strokeTop=max(CANVAS_Y,min(strokeTop,y-radius));
   strokeBottom=min(CANVAS_Y+CANVAS_H-1,max(strokeBottom,y+radius));
 }
 
-void trackStroke(int x, int y) {
-  if (!pen) {
-    if (writingGroup && (x<writingLeft-45 || x>writingRight+45 ||
+void AirStroke::trackStroke(int x, int y) {
+  if (!down) {
+    keepInk = false;
+    if (writingGroup && (writingOwner!=this || x<writingLeft-45 || x>writingRight+45 ||
                         y<writingTop-42 || y>writingBottom+42)) keepHandwriting();
     saveCanvasIfDirty();
     strokeCount=0;
@@ -165,7 +196,7 @@ float distanceToEdge(StrokePoint p, StrokePoint a, StrokePoint b) {
   return hypotf(p.x-a.x-position*dx,p.y-a.y-position*dy);
 }
 
-bool snapTriangle(int width,int height,float length) {
+bool AirStroke::snapTriangle(int width,int height,float length) {
   const int step=max(1,strokeCount/22);
   StrokePoint a{},b{},c{};
   int area=0;
@@ -190,7 +221,7 @@ bool snapTriangle(int width,int height,float length) {
   return true;
 }
 
-void snapStroke() {
+void AirStroke::snapStroke() {
   if (!smartShapes || strokeOverflow || strokeCount<3) return;
   const StrokePoint first=strokePoints[0], last=strokePoints[strokeCount-1];
   const int dx=last.x-first.x, dy=last.y-first.y;
@@ -242,9 +273,10 @@ void snapStroke() {
   if (circle) includeStrokeBounds(x,y,(rx+ry)/2+brush);
 }
 
-void finishAirStroke() {
-  if (!pen) return;
-  if (savedCanvas && handwritingMode) {
+void AirStroke::finish() {
+  if (!down) return;
+  if (savedCanvas && handwritingMode && !keepInk) {
+    writingOwner=this;
     writingLeft=writingGroup?min(writingLeft,strokeLeft):strokeLeft;
     writingTop=writingGroup?min(writingTop,strokeTop):strokeTop;
     writingRight=writingGroup?max(writingRight,strokeRight):strokeRight;
@@ -255,16 +287,16 @@ void finishAirStroke() {
     showHandwritingStatus("Pause to convert handwriting");
   } else if (savedCanvas) {
     d.startBuffering();
-    snapStroke();
+    if (!keepInk && !handwritingMode) snapStroke();
     copyCanvasRegion(strokeLeft,strokeTop,strokeRight,strokeBottom,false);
     d.endBuffering();
   }
-  pen=false;
+  down=false;
   ++canvasRevision;
 }
 
 void sendHandwritingRequest(bool manual) {
-  if (!writingGroup || writingSent || pen || (!manual && millis()-writingAt<1450)) return;
+  if (!writingGroup || writingSent || pensDown() || (!manual && millis()-writingAt<1450)) return;
   writingSent=true;
   const int width=writingRight-writingLeft+1, height=writingBottom-writingTop+1;
   if (width<3 || height<12 || width>520 || height>165) {
@@ -285,7 +317,7 @@ void sendHandwritingRequest(bool manual) {
 }
 
 void applyHandwriting(unsigned long revision, const char* text) {
-  if (!handwritingMode || !writingGroup || !writingSent || pen || revision!=canvasRevision) return;
+  if (!handwritingMode || !writingGroup || !writingSent || pensDown() || revision!=canvasRevision) return;
   const int count=strlen(text);
   if (!count) {
     showHandwritingStatus("Kept your ink. Try clearer letters");
@@ -314,7 +346,7 @@ void applyHandwriting(unsigned long revision, const char* text) {
   }
   d.startBuffering();
   copyCanvasRegion(writingLeft,writingTop,writingRight,writingBottom,true);
-  textAt(writingLeft+(width-6*count*size)/2,writingTop+(height-8*size)/2,text,size,ink);
+  textAt(writingLeft+(width-6*count*size)/2,writingTop+(height-8*size)/2,text,size,writingOwner->ink);
   d.endBuffering();
   keepHandwriting();
   ++canvasRevision;
@@ -324,7 +356,7 @@ void applyHandwriting(unsigned long revision, const char* text) {
 // Compare against the original pixels throughout the pass. This prevents one
 // correction from spreading into the next pixel and preserves thin strokes.
 int cleanAirCanvas() {
-  if (pen) return 3;
+  if (pensDown()) return 3;
   if (!savedCanvas) return 4;
   keepHandwriting();
   saveCanvasIfDirty();
