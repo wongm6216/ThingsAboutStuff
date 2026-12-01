@@ -17,6 +17,37 @@ int strokeCount = 0;
 bool strokeOverflow = false;
 int strokeLeft, strokeTop, strokeRight, strokeBottom;
 
+struct CanvasWave {
+  bool tracking = false;
+  int lowX = 0, highX = 0, direction = 0, sweeps = 0;
+  unsigned long lastPalm = 0, lastSweep = 0;
+
+  void reset() { tracking = false; }
+
+  // Count wide horizontal sweeps with alternating directions. A continuous
+  // wave fires once. Brief gaps in the open-palm classification are tolerated.
+  bool observe(int x, unsigned long now) {
+    if (!tracking || now - lastPalm > 250) {
+      tracking = true;
+      lowX = highX = x;
+      direction = sweeps = 0;
+    }
+    lastPalm = now;
+    if (sweeps == 3) return false;
+    lowX = min(lowX, x);
+    highX = max(highX, x);
+    constexpr int minSweep = CANVAS_W / 9;
+    if (direction != 1 && x - lowX >= minSweep) direction = 1;
+    else if (direction != -1 && highX - x >= minSweep) direction = -1;
+    else return false;
+
+    lowX = highX = x;
+    if (now - lastSweep > 650) sweeps = 0;
+    lastSweep = now;
+    return ++sweeps == 3;
+  }
+} canvasWave;
+
 void showHandwritingStatus(const char* status) {
   if (!strcmp(handwritingStatus,status)) return;
   handwritingStatus=status;
@@ -84,7 +115,7 @@ void drawAirCanvas() {
   d.drawFastVLine(647,425,44,CANVAS_EDGE);
   drawCanvasTools();
   handwritingStatus="";
-  showHandwritingStatus(handwritingMode?"Write, then pause to convert":"Pinch to draw");
+  showHandwritingStatus(handwritingMode?"Write, then pause to convert":"Pinch to draw. Wave to clear.");
   d.endBuffering();
 }
 

@@ -177,12 +177,17 @@ try:
                                  data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 result = hand_model.recognize_for_video(image, frame_ms)
                 pitch=brightness=x=y=0; down=False
+                pen_state = "UP"
                 if result.hand_landmarks:
                     h=result.hand_landmarks[0]; palm=sum(h[i].y for i in (5,9,13,17))/4
                     height=max(0,min(1,(.85-palm)/.65)); smooth=height if smooth is None else smooth+.25*(height-smooth)
                     pitch=220+round(660*smooth); brightness=10+round(245*smooth)
                     frame_h, frame_w = frame.shape[:2]
                     sx, sy, down = air_pen.update(h, frame_w, frame_h)
+                    if result.gestures and result.gestures[0]:
+                        pose = result.gestures[0][0]
+                        if pose.category_name == "Open_Palm" and pose.score >= 0.6:
+                            pen_state = "PALM"
                     x=round(1000*max(0,min(1,sx))); y=round(1000*max(0,min(1,sy)))
                     cursor = (round(x * (frame_w-1)/1000), round(y * (frame_h-1)/1000))
                     cv2.circle(frame, cursor, 6 if down else 9,
@@ -191,7 +196,9 @@ try:
                     smooth = None
                     sx, sy, down = air_pen.missing()
                     x=round(1000*max(0,min(1,sx))); y=round(1000*max(0,min(1,sy)))
-                board.write(f'H,{pitch},{brightness},{x},{y},{level},{"DOWN" if down else "UP"}\n'.encode())
+                if down:
+                    pen_state = "DOWN"
+                board.write(f'H,{pitch},{brightness},{x},{y},{level},{pen_state}\n'.encode())
                 now = time.monotonic()
                 if a.mic=='giga' and now >= mic_ping:
                     board.write(b'P,PING\n')

@@ -67,14 +67,26 @@ void screen(){d.fillScreen(mode==JARVIS?DARK:BG);pen=false;
  if(mode==JARVIS)drawJarvisPanel();
  if(mode==CANVAS)drawAirCanvas();
 }
-void switchMode(Mode m){if(mode==CANVAS){finishAirStroke();keepHandwriting();saveCanvasIfDirty();}stopSong();booting=false;mode=m;screen();}
+void switchMode(Mode m){
+  if(mode==CANVAS){finishAirStroke();keepHandwriting();saveCanvasIfDirty();}
+  canvasWave.reset();
+  stopSong();booting=false;mode=m;screen();
+}
 void startSong(int n){if(n<0||n>GENERATED_SONG||songs[n].count==0)return;if(mode!=SONGS)switchMode(SONGS);song=n;idx=0;paused=false;noteAt=millis();drawPlayer();}
 void wake(){if(mode!=JARVIS)switchMode(JARVIS);awake=true;booting=true;bootAt=millis();ledEnabled=true;screen();}
 void sleepJarvis(){awake=false;booting=false;if(mode==JARVIS)screen();}
 void clearCanvas(){if(mode==CANVAS){++canvasRevision;writingGroup=false;d.fillRect(20,80,760,315,WHITE);pen=false;canvasDirty=true;if(handwritingMode)showHandwritingStatus("Write letters or numbers, then pause");}}
-void drawPoint(int x,int y,bool down) {
+void drawPoint(int x,int y,bool down,bool openPalm) {
   if (mode != CANVAS) return;
-  if (!down) { finishAirStroke(); return; }
+  if (!down) {
+    finishAirStroke();
+    if (openPalm && canvasWave.observe(x, millis())) {
+      clearCanvas();
+      showHandwritingStatus("Canvas cleared by wave");
+    }
+    return;
+  }
+  canvasWave.reset();
   x=constrain(x,20+brush,779-brush);
   y=constrain(y,80+brush,394-brush);
   const int span=max(abs(x-px),abs(y-py));
@@ -298,7 +310,16 @@ void parse(){
     }
     return;
   }
-  if (!strncmp(line, "L,", 2)) {setStripFromSerial(); return;}if (!strncmp(line, "M,", 2)) {receiveMelody(); return;}if (!strncmp(line, "D,", 2)) {drawFromJarvis(line); return;}int a,b,c,e;if(sscanf(line,"H,%d,%d,%d,%d,%d",&a,&b,&c,&e,&level)==5){pitch=constrain(a,0,5000);bright=constrain(b,0,255);level=constrain(level,0,255);lastHost=millis();drawPoint(constrain(c,0,1000)*759/1000+20,constrain(e,0,1000)*314/1000+80,strstr(line,",DOWN")!=nullptr);}else if(!strncmp(line,"V,",2))command(line+2);else if(sscanf(line,"%d,%d",&a,&b)==2){pitch=constrain(a,0,5000);bright=constrain(b,0,255);lastHost=millis();}}
+  if (!strncmp(line, "L,", 2)) {setStripFromSerial(); return;}
+  if (!strncmp(line, "M,", 2)) {receiveMelody(); return;}
+  if (!strncmp(line, "D,", 2)) {drawFromJarvis(line); return;}
+  int a,b,c,e;
+  if(sscanf(line,"H,%d,%d,%d,%d,%d",&a,&b,&c,&e,&level)==5){
+    pitch=constrain(a,0,5000);bright=constrain(b,0,255);level=constrain(level,0,255);lastHost=millis();
+    const char* state = strrchr(line, ',');
+    drawPoint(constrain(c,0,1000)*759/1000+20,constrain(e,0,1000)*314/1000+80,
+              !strcmp(state,",DOWN"), !strcmp(state,",PALM"));
+  }else if(!strncmp(line,"V,",2))command(line+2);else if(sscanf(line,"%d,%d",&a,&b)==2){pitch=constrain(a,0,5000);bright=constrain(b,0,255);lastHost=millis();}}
 void serialInput(){while(Serial.available()){char c=Serial.read();if(c=='\n'){if(!overflow){line[used]=0;parse();}used=0;overflow=false;}else if(c!='\r'){if(used<sizeof(line)-1)line[used++]=c;else overflow=true;}}}
 void handleTouch(){if(!ready)return;GDTpoint_t p[5];bool down=touch.getTouchPoints(p)>0;if(down&&!held){int x=p[0].y,y=479-p[0].x;
  if(mode==HOME){for(int i=0;i<4;i++)if(hit(x,y,28+(i%2)*378,125+(i/2)*165,366,148)){switchMode((Mode)(i+1));break;}}

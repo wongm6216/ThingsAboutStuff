@@ -21,6 +21,11 @@ thumb and index finger to draw and separate them to lift the pen. MediaPipe
 tracks the hand locally; the camera estimates contact. The preview shows
 a hollow cursor while lifted and a solid dot while drawing.
 
+To clear Air Canvas, face your open palm toward the camera and wave briskly
+left, right, then left again (or start to the right). The screen confirms
+“Canvas cleared by wave.” This works offline. If you're upgrading, upload the
+updated `Studio/Studio.ino` to the GIGA and restart Studio on the Mac.
+
 Draw requests add to what's already on Air Canvas. For example, say “Jarvis,
 add a tree to the left of the house.” To replace the entire drawing, say
 “Jarvis, start over and draw a mountain” or tap **Clear**.
